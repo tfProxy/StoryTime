@@ -19,15 +19,17 @@ export function usePhone(): boolean {
 }
 
 /** What a phone shows over the chapter's box. Illustrate is the desk's Illustrate mode, so it isn't one of these. */
-export type PhoneSheet = "path" | "codex" | "next";
+export type PhoneSheet = "path" | "codex";
 
-const TITLES: Record<PhoneSheet, string> = { path: "The path so far", codex: "Codex", next: "What happens next?" };
+const TITLES: Record<PhoneSheet, string> = { path: "The path so far", codex: "Codex" };
 
 /**
  * The desk on a phone: the bar along the bottom (Path, Write, Codex, Illustrate, Next), the head of the panel open
  * over the box (its name and ×), and the codex entry a row opens there, to read. The panels themselves are the desk's
- * own parts (the path, the codex list, "What happens next?", Illustrate mode), shown full screen by the CSS for
+ * own parts (the path, the codex list, Illustrate mode), shown full screen by the CSS for
  * `.desk-phone-<sheet>`, so what they hold, and the box under them, stays as it was while they open and close.
+ * "What happens next?" is not a panel: it stays under the box, where a chapter just posted is carried on from, and
+ * Next closes whatever is open and jumps to it.
  * Rendered only at phone width (`usePhone`).
  */
 export default function DeskPhone({
@@ -38,6 +40,7 @@ export default function DeskPhone({
   onIllustrate,
   pathCount,
   choices,
+  onNext,
   entry,
   asOf,
   onCloseEntry,
@@ -53,6 +56,8 @@ export default function DeskPhone({
   pathCount: number;
   /** The chapter's choices; null on a chapter not posted yet. */
   choices: number | null;
+  /** Next: back to the box, scrolled to "What happens next?" under it. */
+  onNext: () => void;
   /** The codex entry open, shown over the codex list. */
   entry?: CodexEntry;
   /** "as of “<chapter>”", or "as of the new chapter". */
@@ -107,7 +112,7 @@ export default function DeskPhone({
           },
           canIllustrate ? undefined : "Post the chapter first",
         )}
-        {tab(choices === null ? "Next" : `Next ${choices}`, sheet === "next", () => open("next"), choices === null ? "Post the chapter first" : undefined)}
+        {tab(choices === null ? "Next" : `Next ${choices}`, false, onNext, choices === null ? "Post the chapter first" : undefined)}
       </nav>
     </>
   );

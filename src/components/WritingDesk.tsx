@@ -269,6 +269,9 @@ export default function WritingDesk({
   const [folded, setFolded] = useState(false);
   const phone = usePhone();
   const [sheet, setSheet] = useState<PhoneSheet | null>(null);
+  // The phone's Next: each tap counts up, and the jump to "What happens next?" is made once the box is back on the page.
+  const [nextTaps, setNextTaps] = useState(0);
+  const nextJump = useRef(0);
   const [query, setQuery] = useState("");
   // The entry open in the entry column, or "new" for the new-entry form, or "shared" for the shared-entry picker.
   const [openId, setOpenId] = useState<string | null>(openEntry ?? null);
@@ -453,9 +456,15 @@ export default function WritingDesk({
       </details>
     );
 
-  // On a phone the story column shows only the box; the bottom bar opens the path, the codex or the choices over it
-  // (`desk-phone-<sheet>`), or Illustrate mode, full screen. See DeskPhone.
+  // On a phone the story column shows the box and "What happens next?"; the bottom bar opens the path or the codex over
+  // them (`desk-phone-<sheet>`), or Illustrate mode, full screen. See DeskPhone.
   const phoneSheet = phone && !illus ? sheet : null;
+  useEffect(() => {
+    // Waits for a sheet or Illustrate mode to close: under them the page can't scroll, or the box is hidden.
+    if (nextTaps === nextJump.current || phoneSheet || illus) return;
+    nextJump.current = nextTaps;
+    document.querySelector(".desk-next")?.scrollIntoView({ block: "start" });
+  }, [nextTaps, phoneSheet, illus]);
   const onPhone = phone ? [phoneSheet ? `desk-phone-${phoneSheet}` : "", phoneSheet || illus ? "desk-phone-open" : ""] : [];
   const classes = (illus ? ["desk", "desk-illus", ...onPhone] : ["desk", folded ? "desk-folded" : "", openId || quote !== null ? "desk-has-entry" : "", ...onPhone]).filter(Boolean).join(" ");
   // "Add as a fact…": the quote, and which entry it goes in (the entry column then shows that entry's new-fact form).
@@ -634,6 +643,12 @@ export default function WritingDesk({
         onIllustrate={(on) => choose(on ? "illustrate" : "codex")}
         pathCount={pathBlocks.length}
         choices={next ? nextCount : null}
+        onNext={() => {
+          setSheet(null);
+          setOpenId(null);
+          if (illus) choose("codex");
+          setNextTaps((n) => n + 1);
+        }}
         entry={phoneSheet === "codex" ? open : undefined}
         asOf={holding ? "as of the new chapter" : `as of “${here.title}”`}
         onCloseEntry={() => setOpenId(null)}

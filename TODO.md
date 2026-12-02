@@ -22,7 +22,7 @@ Built and passing its tests against fakes, but not yet tried for real. Tick them
 - [ ] Codex: fold and unfold Characters / Places / Things; the "To review" box (a row opens the entry at that chapter; Add it / Dismiss a new entry); on the entry page, fold and unfold Review changes, Accept, Edit and Dismiss a suggestion, Approve and Undo an AI-applied fact, "Show in “chapter”" scrolls to the quote in Edge; "New entry from here"; "New entry from the shared codex…".
 - [ ] A codex entry's page: the ⋯ menu (Edit, Pictures, History, Share, Remove from this chapter only, Retire), the folding sections, and a fact's Edit / Remove / History.
 - [ ] Summaries: "Fix the N summaries", then a chapter's Save ▾ menu.
-- [ ] The writing desk on a phone: the bottom bar (Path, Write, Codex, Illustrate, Next) opens and closes each part, and typing in a long chapter keeps the cursor above the bar with the keyboard open.
+- [ ] The writing desk on a phone: the bottom bar (Path, Write, Codex, Illustrate) opens and closes each part, Next jumps to "What happens next?" under the box, and typing in a long chapter keeps the cursor above the bar with the keyboard open.
 - [ ] The Refine screen.
 - [ ] The header stays at the top while scrolling, the line under it (while the AI works) fits with the name cut short before the step, and the Refine screen and Illustrate controls don't slide under it.
 

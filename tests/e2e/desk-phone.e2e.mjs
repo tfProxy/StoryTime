@@ -1,9 +1,10 @@
 import { startFakeAi } from "../fakeAi.mjs";
 import { launch, useMockAi } from "./browser.mjs";
 
-// The writing desk on a phone (390×844, touch): only the chapter's box, in the order prompt, length, model, Generate,
-// drafts, text, Update, with the "→" line and the title at its top; a bottom bar (Path, Write, Codex, Illustrate,
-// Next n) opening each part full screen over the box and closing it again, with what is typed in the box kept; the
+// The writing desk on a phone (390×844, touch): the chapter's box, in the order prompt, length, model, Generate,
+// drafts, text, Update, with the "→" line and the title at its top, and "What happens next?" under it; a bottom bar
+// (Path, Write, Codex, Illustrate) opening each part full screen over the box and closing it again, with what is typed
+// in the box kept, and Next n jumping to the choices; the
 // codex to read (Preview text and facts, nothing to edit); ✎ in the path and a choice moving the desk; Illustrate and
 // Next greyed out on a new chapter; no sideways scrolling, and the bar never covering Update.
 const BASE = process.env.BASE_URL ?? "http://localhost:3111";
@@ -87,14 +88,19 @@ try {
   for (const p of parts) tops.push(await top(p));
   ok(tops.every((y, i) => y >= 0 && (i === 0 || y >= tops[i - 1])), `the box reads → line, title, prompt, length, model, Generate, drafts, text, Update, top to bottom (${tops.map(Math.round).join(", ")})`);
   ok((await box.getByRole("button", { name: /Prompt and drafts/ }).getAttribute("aria-expanded")) === "true", "on a phone \"Prompt and drafts\" starts unfolded, on a posted chapter too");
-  ok(!(await page.locator(".desk-path").isVisible()) && !(await page.locator(".desk-side").isVisible()) && !(await page.locator(".desk-next").isVisible()), "the path, the codex and the choices aren't on the page");
+  ok(!(await page.locator(".desk-path").isVisible()) && !(await page.locator(".desk-side").isVisible()), "the path and the codex aren't on the page");
+  const next = page.locator(".desk-next");
+  ok((await top(next)) >= (await top(box.getByRole("button", { name: "Update chapter" }))), "What happens next? is under the box");
+  ok(await next.getByText("Written next").isVisible() && (await next.getByText("Unwritten one").isVisible()), "…with both choices");
+  ok(await next.getByRole("button", { name: "Suggest choices" }).isVisible() && (await next.getByLabel("Add a new suggestion").isVisible()), "…and Add a new suggestion and Suggest choices, to carry on from");
   ok((await bar.getByRole("button").allInnerTexts()).join("|") === "Path|Write|Codex|Illustrate|Next 2", "the bottom bar: Path, Write, Codex, Illustrate, Next 2");
   ok((await tab("Write").getAttribute("aria-pressed")) === "true", "…with Write on");
   ok(await noSideScroll(), "nothing scrolls sideways");
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const update = await box.getByRole("button", { name: "Update chapter" }).boundingBox();
   const barBox = await bar.boundingBox();
-  ok(update.y + update.height <= barBox.y, "scrolled to the end, Update chapter sits above the bar");
+  const nextBox = await next.boundingBox();
+  ok(update.y + update.height <= barBox.y && nextBox.y + nextBox.height <= barBox.y, "scrolled to the end, Update chapter and What happens next? sit above the bar");
   ok(Math.round(barBox.y + barBox.height) === 844, "the bar is along the bottom of the screen");
 
   // ---- typing survives the sheets ----
@@ -136,11 +142,19 @@ try {
   ok(!(await side.isVisible()) && (await kept()), "× closes the codex, the typing kept");
 
   // Next
+  // Next: from the top of the page, with a sheet open.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await tab("Path").click();
   await tab("Next 2").click();
-  const next = page.locator(".desk-next");
-  ok(await next.isVisible() && (await next.getByText("Written next").isVisible()) && (await next.getByText("Unwritten one").isVisible()), "Next opens What happens next?, with both choices");
-  await tab("Next 2").click();
-  ok(!(await next.isVisible()) && (await kept()), "tapping Next again closes it, the typing kept");
+  const inView = () =>
+    page.evaluate(() => {
+      const r = document.querySelector(".desk-next h2").getBoundingClientRect();
+      return r.top >= document.querySelector(".site-header").getBoundingClientRect().bottom - 1 && r.bottom <= document.querySelector(".desk-tabbar").getBoundingClientRect().top;
+    });
+  await page.waitForFunction(() => document.querySelector(".desk-next h2").getBoundingClientRect().top < window.innerHeight - 100);
+  ok(!(await path.isVisible()) && (await page.locator(".desk-phone-open").count()) === 0, "Next closes the sheet that was open");
+  ok(await inView(), "…and jumps to What happens next?, between the site header and the bar");
+  ok(await kept(), "…the typing kept");
 
   // Illustrate
   await tab("Illustrate").click();

@@ -45,9 +45,9 @@ and, for pictures, your own ComfyUI machine.
   on a posted chapter are saved at once; on a new one they are held in its draft and saved with it
   when it is posted (or straight away, if you date them to an earlier chapter), and what needs a
   posted chapter is greyed out with why. A Generate carries on if you leave the page.
-  On a phone the desk shows only the box (prompt and Generate first), with a bar along the bottom:
-  **Path**, **Write**, **Codex** (to look things up), **Illustrate** and **Next**, each opening full
-  screen.
+  On a phone the desk shows the box (prompt and Generate first) with **What happens next?** under it
+  once the chapter is posted, and a bar along the bottom: **Path**, **Codex** (to look things up) and
+  **Illustrate** open full screen, **Write** goes back to the box, and **Next** jumps to the choices.
 - **Write ahead with AI** (the **Write ahead** button under a chapter's title): let the AI write several chapters on its own: fill the
   open choices, grow the tree to a depth, or reach a goal along a plan you edit. It runs on the
   server, so you can close the tab. Chapters it wrote carry an AI mark until you press **Mark
