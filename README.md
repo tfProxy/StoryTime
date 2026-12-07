@@ -186,7 +186,9 @@ and, for pictures, your own ComfyUI machine.
 Each tab has its own address (`/settings#drawing`), so a link or a reload comes back to it.
 
 - **Connections:** the AI servers (several are fine, such as two Ollama machines and OpenRouter) and
-  the ComfyUI address.
+  the ComfyUI address. A **Claude Code** connection uses your Claude subscription instead of an API
+  key, through a small program you run beside StoryTime; see
+  [Claude Code](docs/unraid.md#claude-code-your-claude-subscription).
 - **Writing:** the **Models** grid has a row for each model you use (press Use on a model in the
   Connections tab to add it) and a column for each job: Writing, Choices, Summaries, Codex,
   Continuity and Picture prompts. In a job's column, a ticked box offers the model in that job's

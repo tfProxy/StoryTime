@@ -13,3 +13,19 @@ services:
       # Where the database lives. On Unraid use something like /mnt/user/appdata/storytime
       - ${STORYTIME_DATA:-./data}:/data
     restart: unless-stopped
+
+  # Optional: the Claude Code bridge, a second container that answers StoryTime's AI calls with your Claude
+  # subscription (docs/unraid.md, "Claude Code"). To use it, take the "# " off the lines below, put the token
+  # from `claude setup-token` in CLAUDE_CODE_OAUTH_TOKEN (here or in a .env file), and in StoryTime's Settings add a
+  # "Claude Code" connection with the address http://claude-bridge:3789. It is the same image with another
+  # command; Claude Code is downloaded each time the container starts. No port is published, so only StoryTime
+  # can reach it.
+  # claude-bridge:
+  #   image: ghcr.io/tfproxy/storytime:latest
+  #   container_name: storytime-claude-bridge
+  #   command: sh -c "npm install -g @anthropic-ai/claude-code && exec node scripts/claude-bridge.mjs --host 0.0.0.0"
+  #   environment:
+  #     - CLAUDE_CODE_OAUTH_TOKEN=${CLAUDE_CODE_OAUTH_TOKEN:-}
+  #   healthcheck:
+  #     disable: true
+  #   restart: unless-stopped

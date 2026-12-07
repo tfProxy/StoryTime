@@ -1,7 +1,8 @@
-// Connection presets. Only two wire protocols exist: "openai" (also spoken by Ollama,
-// LM Studio, OpenRouter, ...) and "anthropic".
-export type ProviderKind = "openai" | "ollama" | "openrouter" | "featherless" | "nanogpt" | "anthropic" | "custom";
-export type Protocol = "openai" | "anthropic";
+// Connection presets. Two wire protocols exist: "openai" (also spoken by Ollama, LM Studio, OpenRouter, ...) and
+// "anthropic". The third, "bridge", is StoryTime's own: the Claude Code bridge (scripts/claude-bridge.mjs), a small
+// server the owner runs beside StoryTime that answers with the `claude` command and so with their subscription.
+export type ProviderKind = "openai" | "ollama" | "openrouter" | "featherless" | "nanogpt" | "anthropic" | "claudecode" | "custom";
+export type Protocol = "openai" | "anthropic" | "bridge";
 
 export type ProviderInfo = {
   id: ProviderKind;
@@ -60,6 +61,14 @@ export const PROVIDERS: ProviderInfo[] = [
     defaultBaseUrl: "https://api.anthropic.com/v1",
     needsKey: true,
     hint: "Requests go straight from your browser to Anthropic using your key.",
+  },
+  {
+    id: "claudecode",
+    label: "Claude Code (your subscription)",
+    protocol: "bridge",
+    defaultBaseUrl: "http://localhost:3789",
+    needsKey: false,
+    hint: "The address of StoryTime's Claude Code bridge, a small program you run where Claude Code is installed and signed in (node scripts/claude-bridge.mjs); it answers with your Claude subscription. For your own use only. If you gave the bridge a password, put it in the key field below. “Test connection” checks Claude Code and lists the model names.",
   },
   {
     id: "custom",

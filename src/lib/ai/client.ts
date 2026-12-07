@@ -1,7 +1,7 @@
 // LLM client, used from the browser (a page's own requests go from the user's browser straight to the provider) and
 // from the StoryTime server (the work queue's Generates and AI runs, in src/lib/worker). The keys are in the settings
 // the server keeps, so the server has them; it needs plain `fetch`, which both have.
-import { providerInfo, type ProviderKind } from "./providers";
+import { providerInfo, type Protocol, type ProviderKind } from "./providers";
 import { defaultRef, favoriteFor, findConnection, jobRef, type AiJob, type Connection, type ModelRef, type ModelUse, type Settings } from "../settingsSchema";
 import { freeComfyMemory } from "../comfy/client";
 import { startActivity } from "./activity";
@@ -98,7 +98,7 @@ export class AiError extends Error {}
 type Resolved = {
   connectionId: string;
   kind: ProviderKind;
-  protocol: "openai" | "anthropic";
+  protocol: Protocol;
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -139,7 +139,8 @@ function resolve(settings: Settings, req: Pick<ChatRequest, "role" | "use" | "mo
     baseUrl: conn.baseUrl.trim().replace(/\/+$/, ""),
     apiKey: conn.apiKey.trim(),
     model: ref.model.trim(),
-    temperature: req.precise && PRECISE_KINDS.includes(conn.kind) ? PRECISE_TEMPERATURE : settings.temperature,
+    // Claude Code has no temperature to set.
+    temperature: info.protocol === "bridge" ? null : req.precise && PRECISE_KINDS.includes(conn.kind) ? PRECISE_TEMPERATURE : settings.temperature,
     // Set per starred model; a model that isn't starred is left to think as it does by default.
     disableThinking: favoriteFor(settings, ref)?.disableThinking[req.job ?? "other"] ?? false,
     freeComfy: conn.freeComfy,
@@ -247,6 +248,64 @@ async function* sseData(res: Response): AsyncGenerator<string> {
   }
 }
 
+const BRIDGE_HINT = "Is the Claude Code bridge running there (node scripts/claude-bridge.mjs)?";
+
+/**
+ * A request to the Claude Code bridge (scripts/claude-bridge.mjs) of a "Claude Code" connection: `check` or `chat`.
+ * The server asks the bridge itself. A page asks through StoryTime's server (src/app/api/ai/claude-code), because the
+ * bridge usually listens only on the machine StoryTime runs on, where a phone's browser can't reach it.
+ */
+export async function askBridge(
+  conn: { baseUrl: string; apiKey: string },
+  what: "check" | "chat",
+  body?: unknown,
+  signal?: AbortSignal | null,
+): Promise<Response> {
+  const base = conn.baseUrl.trim().replace(/\/+$/, "");
+  const key = conn.apiKey.trim();
+  if (typeof window !== "undefined") {
+    return send(
+      "/api/ai/claude-code",
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ baseUrl: base, apiKey: key, what, body }), signal },
+      "The StoryTime server did not answer.",
+    );
+  }
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (key) headers["Authorization"] = `Bearer ${key}`;
+  return send(`${base}/${what}`, what === "check" ? { headers, signal } : { method: "POST", headers, body: JSON.stringify(body), signal }, BRIDGE_HINT);
+}
+
+/** Yields the values of a response that is one JSON value per line. */
+async function* jsonLines(res: Response): AsyncGenerator<unknown> {
+  if (!res.body) throw new AiError("The server returned no response body");
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  const parse = function* (lines: string[]) {
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      try {
+        yield JSON.parse(line) as unknown;
+      } catch {
+        // Not a whole line of JSON: skipped.
+      }
+    }
+  };
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split("\n");
+      buf = lines.pop() ?? "";
+      yield* parse(lines);
+    }
+    yield* parse([buf]);
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 const CORS_HINT =
   "The server may be down, the URL may be wrong, or it may not allow requests from this site (CORS). For Ollama, set OLLAMA_ORIGINS and restart it.";
 
@@ -318,6 +377,19 @@ async function* streamReply(settings: Settings, req: ChatRequest, r: Resolved): 
     await freeComfyMemory(settings.comfy.url);
   }
   req.onStatus?.("Waiting for the model…");
+
+  if (r.protocol === "bridge") {
+    // (Claude Code takes no temperature and no limit on the reply's length, so neither is passed on.)
+    const body = { model: r.model, system: req.system, messages: req.messages, disableThinking: r.disableThinking };
+    const res = await askBridge(r, "chat", body, req.signal);
+    for await (const piece of jsonLines(res)) {
+      const { text, thinking, error } = piece as { text?: string; thinking?: string; error?: string };
+      if (error) throw new AiError(error);
+      if (thinking) req.onThinking?.(thinking);
+      if (text) yield text;
+    }
+    return;
+  }
 
   if (r.protocol === "anthropic") {
     const body: Record<string, unknown> = {
@@ -466,6 +538,13 @@ export async function completeChat(
 export async function listModels(conn: Connection): Promise<string[]> {
   const info = providerInfo(conn.kind);
   if (!conn.baseUrl.trim()) throw new AiError("Enter a server URL first");
+  if (info.protocol === "bridge") {
+    // The bridge asks Claude Code for one word first, so this also says whether it is installed and signed in.
+    const res = await askBridge(conn, "check");
+    const found = (await res.json()) as { ok?: boolean; models?: string[]; error?: string };
+    if (!found.ok) throw new AiError(found.error ?? "The Claude Code bridge did not answer.");
+    return [...(found.models ?? [])].sort();
+  }
   if (info.needsKey && !conn.apiKey.trim()) throw new AiError("Enter an API key first");
   const base = conn.baseUrl.trim().replace(/\/+$/, "");
   const res = await send(

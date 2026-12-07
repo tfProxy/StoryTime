@@ -15,6 +15,7 @@ Built and passing its tests against fakes, but not yet tried for real. Tick them
 - [ ] Compose Pull and Compose Up during a long picture job: the job should be found again and recorded once.
 - [ ] Live updates arrive (the header counts change without a reload). A proxy in front of StoryTime that buffers `text/event-stream` would stop them.
 - [ ] After the shared-codex update (migrations 45 and 46): the shared codex works (a shared picture saved from one story shows in another; "Use for" on the pictures page).
+- [ ] The Claude Code bridge as a second container (the commented `claude-bridge` service in `docker-compose.yml`): it installs Claude Code on start, signs in with `CLAUDE_CODE_OAUTH_TOKEN`, and a "Claude Code" connection at `http://claude-bridge:3789` passes Test connection and writes a chapter. Never run in Docker so far. Also untried: the bridge on Windows (`node scripts/claude-bridge.mjs`), and whether "Never think" changes anything for a Claude Code model.
 
 **On a real phone (touch)**
 - [ ] Story tabs (Read, Outline, Bible, Pictures, Details) and the chapter's button row (Edit, Illustrate, Codex, Write ahead, ⋯): every item reachable, the ⋯ menu opens on screen and closes when you tap elsewhere.
