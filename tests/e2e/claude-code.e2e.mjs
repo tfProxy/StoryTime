@@ -39,7 +39,7 @@ try {
 
   await card.getByLabel("Server URL").fill(bridge.url);
   await card.getByRole("button", { name: "Test connection" }).click();
-  await card.getByText(/password/).waitFor();
+  await card.getByText(/The bridge wants its password/).waitFor();
   ok(true, "…and when the bridge wants a password");
 
   await card.getByLabel("API key").fill("pw");
