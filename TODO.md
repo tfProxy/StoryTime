@@ -128,7 +128,6 @@ Background: an entry's AI text is built from its facts (one per aspect, such as 
 - [ ] Quality hints, the rest (`src/lib/codexHints.ts`): near-duplicate aspects ("Ears" and "Ear shape"); facts for a form the character never takes on any branch.
 - [ ] "Tidy this entry" (`src/lib/ai/tidyAi.ts`) works on the facts live at the chapter: an earlier version of a fact (before it last changed) keeps its old aspect name. A "rename everywhere" for an aspect, across every version and entry, would finish the job.
 - [ ] "Ask the codex": a question box ("Where is Oda now?", "Has Mara met the queen?") answered by the AI from the chapters on this branch, quoting them, with an "Update the entry" button that turns the answer into suggestions.
-- [ ] Admin tool: deleting a chapter (`scripts/adminCore.mjs`) doesn't remove its `chapter_facts`, `chapter_fact_checks`, `summary_checks`, continuity verdicts or codex pictures, so the delete may fail on foreign keys. Codex facts and suggestions are already handled.
 
 **Story review**
 - [ ] Name variants in the codex-gap check ("Jon" and "John"); only exact names and aliases match now.

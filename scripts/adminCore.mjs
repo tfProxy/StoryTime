@@ -112,9 +112,10 @@ export function recentActivity(db, opts = {}) {
 
 /**
  * Permanently deletes an item. A chapter takes everything below it with it (choices, revisions,
- * and codex changes anchored there) and its incoming choice becomes an unwritten slot again. A
- * choice takes the chapter written for it (and everything below). A story takes all of its
- * contents.
+ * codex changes anchored there, pictures, checks, retcons: every row that points at a deleted
+ * chapter) and its incoming choice becomes an unwritten slot again. A choice takes the chapter
+ * written for it (and everything below). A story takes all of its contents. Shared codex entries
+ * stay, since other stories may use them.
  * @param {Db} db @param {Kind} kind @param {string} id
  */
 export function deleteItem(db, kind, id) {
@@ -126,52 +127,64 @@ export function deleteItem(db, kind, id) {
   return db.transaction(() => {
     // chapters <-> choices reference each other, so check the constraints only at commit.
     db.pragma("defer_foreign_keys = ON");
-    let chapterIds;
-    if (kind === "story") {
-      chapterIds = db.prepare(`SELECT id FROM chapters WHERE story_id = ?`).all(id).map((r) => r.id);
-    } else if (kind === "chapter") {
-      chapterIds = [id, ...descendantIds(db, id)];
-    } else if (kind === "choice") {
-      // A choice can have trashed chapters besides its live one; they go too.
-      const children = db.prepare(`SELECT id FROM chapters WHERE parent_choice_id = ?`).all(id);
-      chapterIds = children.flatMap((child) => [child.id, ...descendantIds(db, child.id)]);
-    } else {
-      chapterIds = [];
+    /** @type {Purge} */
+    const p = { refs: references(db), removed: new Map(), chapterIds: [] };
+    purge(db, p, table(kind), "id", [id]);
+    // Rows that name a deleted chapter without a foreign key: AI runs that started there (or
+    // below), and continuity verdicts that compare it with another chapter.
+    if (p.chapterIds.length) {
+      const list = JSON.stringify(p.chapterIds);
+      const inList = (col) => `${col} IN (SELECT value FROM json_each(?))`;
+      db.prepare(`DELETE FROM ai_runs WHERE ${inList("start_chapter_id")}`).run(list);
+      db.prepare(`DELETE FROM continuity_verdicts WHERE ${inList("before_chapter_id")} OR ${inList("after_chapter_id")}`).run(list, list);
     }
-    const marks = chapterIds.map(() => "?").join(",");
-    let codex = 0;
-    if (kind === "story") codex = db.prepare(`DELETE FROM codex_ops WHERE story_id = ?`).run(id).changes;
-    else if (kind === "codex_op") codex = db.prepare(`DELETE FROM codex_ops WHERE id = ?`).run(id).changes;
-    else if (chapterIds.length) codex = db.prepare(`DELETE FROM codex_ops WHERE anchor_chapter_id IN (${marks})`).run(...chapterIds).changes;
-    // Codex facts go with their chapters (or story) too; they aren't counted with the codex changes.
-    if (kind === "story") db.prepare(`DELETE FROM codex_facts WHERE story_id = ?`).run(id);
-    else if (chapterIds.length) db.prepare(`DELETE FROM codex_facts WHERE anchor_chapter_id IN (${marks})`).run(...chapterIds);
-    // So do the codex inbox's suggestions and its record of which chapters were read.
-    if (kind === "story") db.prepare(`DELETE FROM codex_suggestions WHERE story_id = ?`).run(id);
-    else if (chapterIds.length) db.prepare(`DELETE FROM codex_suggestions WHERE chapter_id IN (${marks})`).run(...chapterIds);
-    if (chapterIds.length) db.prepare(`DELETE FROM codex_checks WHERE chapter_id IN (${marks})`).run(...chapterIds);
-    // Codex icons go with their story (migration 53; before it, codex pictures and their prompt boxes).
-    if (kind === "story") {
-      const has = (t) => db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(t);
-      if (has("codex_icons")) db.prepare(`DELETE FROM codex_icons WHERE story_id = ?`).run(id);
-      if (has("codex_pictures")) db.prepare(`DELETE FROM codex_pictures WHERE story_id = ?`).run(id);
-      if (has("codex_picture_prompts")) db.prepare(`DELETE FROM codex_picture_prompts WHERE story_id = ?`).run(id);
-    }
-    // AI runs go with their story, or with the chapter they started from (or one below it).
-    if (kind === "story") db.prepare(`DELETE FROM ai_runs WHERE story_id = ?`).run(id);
-    else if (chapterIds.length) db.prepare(`DELETE FROM ai_runs WHERE start_chapter_id IN (${marks})`).run(...chapterIds);
-    if (chapterIds.length) {
-      db.prepare(`DELETE FROM chapter_revisions WHERE chapter_id IN (${marks})`).run(...chapterIds);
-      db.prepare(`DELETE FROM chapter_images WHERE chapter_id IN (${marks})`).run(...chapterIds);
-      db.prepare(`DELETE FROM picture_jobs WHERE chapter_id IN (${marks})`).run(...chapterIds);
-      db.prepare(`DELETE FROM choices WHERE parent_chapter_id IN (${marks})`).run(...chapterIds);
-      db.prepare(`DELETE FROM chapters WHERE id IN (${marks})`).run(...chapterIds);
-    }
-    if (kind === "choice") db.prepare(`DELETE FROM choices WHERE id = ?`).run(id);
-    if (kind === "story") db.prepare(`DELETE FROM stories WHERE id = ?`).run(id);
-    return { chapters: chapterIds.length, codexOps: codex };
+    return { chapters: p.chapterIds.length, codexOps: p.removed.get("codex_ops") ?? 0 };
     // Immediate: take the write lock first, so the busy timeout waits for the running app instead of failing halfway ("database is locked").
   }).immediate();
+}
+
+/**
+ * @typedef {{ table: string, from: string, to: string }} Ref
+ * @typedef {{ refs: Map<string, Ref[]>, removed: Map<string, number>, chapterIds: string[] }} Purge
+ */
+
+/**
+ * Every foreign key in the database, by the table it points at. Read from the schema rather than
+ * listed by hand, so a table added by a later migration is cleaned up too.
+ * @param {Db} db @returns {Map<string, Ref[]>}
+ */
+function references(db) {
+  /** @type {Map<string, Ref[]>} */
+  const refs = new Map();
+  const tables = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`).all();
+  for (const { name } of tables) {
+    for (const fk of db.prepare(`SELECT "table" AS parent, "from", "to" FROM pragma_foreign_key_list(?)`).all(name)) {
+      // A key written as REFERENCES t (no column) points at t's primary key.
+      const to = fk.to ?? db.prepare(`SELECT name FROM pragma_table_info(?) WHERE pk = 1`).get(fk.parent)?.name ?? "rowid";
+      refs.set(fk.parent, [...(refs.get(fk.parent) ?? []), { table: name, from: fk.from, to }]);
+    }
+  }
+  return refs;
+}
+
+/**
+ * Deletes the rows of `tbl` whose `column` is one of `values`, after first deleting (the same
+ * way) every row anywhere that points at them. A chapter's choices lead to the chapters written
+ * for them, so this walks a whole branch, trashed chapters included.
+ * @param {Db} db @param {Purge} p @param {string} tbl @param {string} column @param {unknown[]} values
+ */
+function purge(db, p, tbl, column, values) {
+  if (!values.length) return;
+  // One JSON parameter instead of a "?" per value, so a whole story stays under SQLite's limit.
+  const list = JSON.stringify(values);
+  const where = `"${column}" IN (SELECT value FROM json_each(?))`;
+  for (const ref of p.refs.get(tbl) ?? []) {
+    const keys = db.prepare(`SELECT DISTINCT "${ref.to}" AS k FROM "${tbl}" WHERE ${where}`).all(list).map((r) => r.k);
+    purge(db, p, ref.table, ref.from, keys.filter((k) => k != null));
+  }
+  if (tbl === "chapters") p.chapterIds.push(...db.prepare(`SELECT id FROM chapters WHERE ${where}`).all(list).map((r) => r.id));
+  const n = db.prepare(`DELETE FROM "${tbl}" WHERE ${where}`).run(list).changes;
+  p.removed.set(tbl, (p.removed.get(tbl) ?? 0) + n);
 }
 
 /**
