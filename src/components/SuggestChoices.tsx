@@ -78,7 +78,10 @@ export default function SuggestChoices({
       });
       // A model sometimes hands back a choice it was told the chapter already has.
       const taken = new Set(have.map((c) => c.trim().toLowerCase()));
-      setSuggestions(parseChoices(text).filter((c) => !taken.has(c.toLowerCase())));
+      const fresh = parseChoices(text).filter((c) => !taken.has(c.toLowerCase()));
+      // Say so rather than show nothing, which looks as if the call never ended.
+      if (!fresh.length) setError(text.trim() ? "The model suggested no new choices. Try again." : "The model gave an empty reply. Try again.");
+      setSuggestions(fresh);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

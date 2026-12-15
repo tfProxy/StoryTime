@@ -34,6 +34,32 @@ const server = http.createServer((req, res) => {
           'event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"lo"}}\n\n',
           'event: message_stop\ndata: {"type":"message_stop"}\n\n',
         ]
+      // A thinking model given a small limit spends it all thinking and stops ("length") with no answer; with no
+      // limit it answers. /cutthink-always never gets to an answer.
+      : req.url!.startsWith("/cutthink")
+      ? (seen.at(-1)!.body.max_tokens !== undefined || req.url!.startsWith("/cutthink-always")
+        ? [
+            'data: {"choices":[{"delta":{"reasoning_content":"Let me think about the choices"},"finish_reason":null}]}\n\n',
+            'data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n',
+            "data: [DONE]\n\n",
+          ]
+        : [
+            'data: {"choices":[{"delta":{"reasoning_content":"Done thinking."}}]}\n\n',
+            'data: {"choices":[{"delta":{"content":"[\\"Run\\", \\"Hide\\"]"},"finish_reason":"stop"}]}\n\n',
+            "data: [DONE]\n\n",
+          ])
+      : req.url!.startsWith("/cutanth")
+      ? (seen.at(-1)!.body.max_tokens < 1000
+        ? [
+            'event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"Hmm."}}\n\n',
+            'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}\n\n',
+            'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+          ]
+        : [
+            'event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello"}}\n\n',
+            'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}\n\n',
+            'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+          ])
       : req.url!.startsWith("/think")
       ? [
           'data: {"choices":[{"delta":{"reasoning_content":"First, "}}]}\n\n',
@@ -122,6 +148,25 @@ assert(seen.at(-1)!.body.temperature === 0.7, "precise call to Anthropic keeps t
   assert(s.push("<th") === "" && s.end() === "<th", "a reply that only looks like <think> is given back at the end");
   const s2 = thinkSplitter((t) => { t2 += t; });
   assert(s2.push("<think>never closed") === "" && s2.end() === "" && t2 === "never closed", "a <think> block that never closes is all thinking");
+}
+
+// A thinking model that spends a short call's whole limit thinking (Suggest choices asks for 400) is asked again with
+// room to think, instead of the call answering with nothing.
+{
+  let thought = "";
+  const said: string[] = [];
+  out = await completeChat(mk("custom", base + "/cutthink") as any, { messages: [{ role: "user", content: "x" }], maxTokens: 400, onThinking: (t) => { thought += t; }, onStatus: (t) => said.push(t) });
+  const tries = seen.filter((s) => s.url === "/cutthink/chat/completions");
+  assert(out === '["Run", "Hide"]', `a reply cut off while thinking is asked again and answers (${JSON.stringify(out)})`);
+  assert(tries.length === 2 && tries[0].body.max_tokens === 400 && !("max_tokens" in tries[1].body), "…first with the call's limit, then with none");
+  assert(thought === "Let me think about the choicesDone thinking." && said.some((s) => /ran out of room while thinking/.test(s)), "…the thinking of both tries is shown, and the call says why it asks again");
+  try { await completeChat(mk("custom", base + "/cutthink-always") as any, { messages: [{ role: "user", content: "x" }], maxTokens: 400 }); assert(false, "should throw"); }
+  catch (e) { assert(e instanceof AiError && /whole reply thinking/.test(e.message) && seen.filter((s) => s.url === "/cutthink-always/chat/completions").length === 2, "a model that never gets past thinking fails with a message, after one more try: " + (e as Error).message); }
+  out = await completeChat(mk("anthropic", base + "/cutanth/v1") as any, { messages: [{ role: "user", content: "x" }], maxTokens: 400 });
+  const anth = seen.filter((s) => s.url === "/cutanth/v1/messages");
+  assert(out === "Hello" && anth.length === 2 && anth[1].body.max_tokens === 400 + 16_000, `anthropic: cut off while thinking, asked again with room (${anth.map((s) => s.body.max_tokens)})`);
+  await completeChat(mk("custom", base + "/o") as any, { messages: [{ role: "user", content: "x" }], maxTokens: 400 });
+  assert(seen.at(-1)!.body.max_tokens === 400 && seen.at(-2)!.url !== "/o/chat/completions", "a model that answers within its limit is asked once, with the limit");
 }
 
 assert(JSON.stringify(await listModels(conn("custom", base + "/o"))) === '["a-model","b-model"]', "listModels sorted");

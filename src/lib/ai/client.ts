@@ -391,37 +391,67 @@ async function* streamReply(settings: Settings, req: ChatRequest, r: Resolved): 
     return;
   }
 
-  if (r.protocol === "anthropic") {
-    const body: Record<string, unknown> = {
-      model: r.model,
-      max_tokens: req.maxTokens ?? 4096,
-      stream: true,
-      messages: req.messages,
-    };
-    if (req.system) body.system = req.system;
-    if (r.disableThinking) body.thinking = { type: "disabled" };
-    if (r.temperature !== null) body.temperature = r.temperature;
-    const res = await send(
-      `${r.baseUrl}/messages`,
-      { method: "POST", headers: headers(r), body: JSON.stringify(body), signal: req.signal },
-      CORS_HINT,
-    );
-    for await (const data of sseData(res)) {
-      let evt: { type?: string; delta?: { type?: string; text?: string; thinking?: string }; error?: { message?: string } };
-      try {
-        evt = JSON.parse(data);
-      } catch {
-        continue;
-      }
-      if (evt.type === "error") throw new AiError(evt.error?.message ?? "The model returned an error");
-      if (evt.type === "content_block_delta" && evt.delta?.type === "thinking_delta" && evt.delta.thinking) req.onThinking?.(evt.delta.thinking);
-      if (evt.type === "content_block_delta" && evt.delta?.type === "text_delta" && evt.delta.text) {
-        yield evt.delta.text;
-      }
+  // A short call's `maxTokens` is meant for the answer, but a thinking model spends the same allowance on its reasoning
+  // and can be stopped before it writes a word (Suggest choices asks for 400). Such a call is asked once more with room
+  // to think; if the model still gives no answer, the call fails and says why, rather than answering with nothing.
+  for (let attempt = 0; ; attempt++) {
+    const turn: Turn = { thought: false, answered: false, cut: false };
+    const limit = attempt === 0 ? req.maxTokens : undefined;
+    const pieces = r.protocol === "anthropic" ? anthropicReply(req, r, limit, turn) : openAiReply(req, r, limit, turn);
+    for await (const piece of pieces) {
+      turn.answered = true;
+      yield piece;
     }
-    return;
+    if (!turn.cut || !turn.thought || turn.answered) return;
+    if (limit === undefined) throw new AiError(THOUGHT_WITHOUT_ANSWER);
+    req.onStatus?.("The model ran out of room while thinking. Asking again with more…");
   }
+}
 
+const THOUGHT_WITHOUT_ANSWER =
+  "The model spent its whole reply thinking and gave no answer. Turn its thinking off for this job (Settings › Models, on its star) or pick another model.";
+/** Room for Anthropic's reasoning on the second try (its API needs a limit; the others are asked with none). */
+const THINKING_ROOM = 16_000;
+
+/** What one try at a reply did: whether the model thought, wrote any answer, and was stopped by the length limit. */
+type Turn = { thought: boolean; answered: boolean; cut: boolean };
+
+async function* anthropicReply(req: ChatRequest, r: Resolved, limit: number | undefined, turn: Turn): AsyncGenerator<string> {
+  const body: Record<string, unknown> = {
+    model: r.model,
+    // Anthropic needs a limit: the call's own, else 4096; the second try (`limit` undefined) adds room to think.
+    max_tokens: limit ?? (req.maxTokens === undefined ? 4096 : req.maxTokens + THINKING_ROOM),
+    stream: true,
+    messages: req.messages,
+  };
+  if (req.system) body.system = req.system;
+  if (r.disableThinking) body.thinking = { type: "disabled" };
+  if (r.temperature !== null) body.temperature = r.temperature;
+  const res = await send(
+    `${r.baseUrl}/messages`,
+    { method: "POST", headers: headers(r), body: JSON.stringify(body), signal: req.signal },
+    CORS_HINT,
+  );
+  for await (const data of sseData(res)) {
+    let evt: { type?: string; delta?: { type?: string; text?: string; thinking?: string; stop_reason?: string }; error?: { message?: string } };
+    try {
+      evt = JSON.parse(data);
+    } catch {
+      continue;
+    }
+    if (evt.type === "error") throw new AiError(evt.error?.message ?? "The model returned an error");
+    if (evt.type === "content_block_delta" && evt.delta?.type === "thinking_delta" && evt.delta.thinking) {
+      turn.thought = true;
+      req.onThinking?.(evt.delta.thinking);
+    }
+    if (evt.type === "content_block_delta" && evt.delta?.type === "text_delta" && evt.delta.text) {
+      yield evt.delta.text;
+    }
+    if (evt.type === "message_delta" && evt.delta?.stop_reason === "max_tokens") turn.cut = true;
+  }
+}
+
+async function* openAiReply(req: ChatRequest, r: Resolved, limit: number | undefined, turn: Turn): AsyncGenerator<string> {
   const messages = req.system ? [{ role: "system", content: req.system }, ...req.messages] : req.messages;
   const body: Record<string, unknown> = { model: r.model, stream: true, messages };
   if (r.temperature !== null) body.temperature = r.temperature;
@@ -430,27 +460,35 @@ async function* streamReply(settings: Settings, req: ChatRequest, r: Resolved): 
     if (r.kind === "openrouter") body.reasoning = { effort: "none" };
     else body.reasoning_effort = "none";
   }
-  if (req.maxTokens !== undefined) body.max_tokens = req.maxTokens;
+  if (limit !== undefined) body.max_tokens = limit;
   const res = await send(
     `${r.baseUrl}/chat/completions`,
     { method: "POST", headers: headers(r), body: JSON.stringify(body), signal: req.signal },
     CORS_HINT,
   );
+  const think = (t: string) => {
+    turn.thought = true;
+    req.onThinking?.(t);
+  };
   // Reasoning comes as its own field (`reasoning_content` from llama.cpp, vLLM, LM Studio and DeepSeek; `reasoning`
   // from OpenRouter and Ollama), or, from a server that does not separate it, as a <think> block opening the reply.
-  const split = thinkSplitter((t) => req.onThinking?.(t));
+  const split = thinkSplitter(think);
   for await (const data of sseData(res)) {
     if (data === "[DONE]") break;
-    let evt: { choices?: { delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null } }[]; error?: { message?: string } };
+    let evt: {
+      choices?: { delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null }; finish_reason?: string | null }[];
+      error?: { message?: string };
+    };
     try {
       evt = JSON.parse(data);
     } catch {
       continue;
     }
     if (evt.error) throw new AiError(evt.error.message ?? "The model returned an error");
+    if (evt.choices?.[0]?.finish_reason === "length") turn.cut = true;
     const delta = evt.choices?.[0]?.delta;
     const reasoning = delta?.reasoning_content ?? delta?.reasoning;
-    if (typeof reasoning === "string" && reasoning) req.onThinking?.(reasoning);
+    if (typeof reasoning === "string" && reasoning) think(reasoning);
     const piece = delta?.content;
     if (piece) {
       const out = split.push(piece);
