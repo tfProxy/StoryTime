@@ -26,6 +26,7 @@ import {
 import { alwaysIncludedLoad, hintCount, staleAlong, staleInTree } from "./codexHints";
 import { getStoryChapters } from "./tree";
 import { createSharedEntryFrom, getSharedEntry, loadSharedBases } from "./sharedCodex";
+import { copySharedIconToStory, copyStoryIconToShared } from "./sharedIcons";
 import { getChoices, getPath, PostError } from "./stories";
 
 const text = (max: number) => z.string().trim().max(max);
@@ -540,8 +541,104 @@ export function linkSharedEntry(input: z.infer<typeof LinkSharedSchema>): { id: 
       )
       // The columns keep the base as it is now; the fold reads the live base (see `resolveShared`).
       .run(id, anchor.story_id, anchor.id, entryId, base.name, base.type, JSON.stringify(base.aliases), base.content, base.always_include ? 1 : 0, Date.now(), base.id);
+    copySharedIconToStory(base.id, anchor.story_id, entryId);
     return { id, entry_id: entryId };
   })();
+}
+
+export const AddToStorySchema = z.object({
+  story_id: z.string().min(1),
+  /** "link" reads from the library entry, live; "copy" makes the story an entry of its own from it, as it is now. */
+  mode: z.enum(["link", "copy"]).default("link"),
+  /** Link the story's own entries of the same name to the library entry instead (see `linkOwnToLibrary`). */
+  replace: z.boolean().default(false),
+});
+
+export type AddToStoryResult =
+  | { added: true; entry_ids: string[]; chapter_id: string }
+  /** Nothing was added: the story has its own entries with this name (link again with `replace` to use the library's instead). */
+  | { added: false; same_name: { entry_id: string; first_chapter_title: string }[] };
+
+/**
+ * "Add to a story…" from the character library: the library entry joins the story at its first chapter, so it is in
+ * the codex on every branch. When the story already has its own entry with that name (on any branch), nothing is added
+ * and the entries are listed; with `replace` (link only) each of them is linked to the library entry instead.
+ */
+export function addSharedToStory(sharedId: string, input: z.infer<typeof AddToStorySchema>): AddToStoryResult {
+  return db().transaction((): AddToStoryResult => {
+    const base = getSharedEntry(sharedId);
+    if (!base) throw new PostError("That library entry doesn't exist", 404);
+    const story = db().prepare(`SELECT root_chapter_id FROM stories WHERE id = ?`).get(input.story_id) as { root_chapter_id: string | null } | undefined;
+    if (!story) throw new PostError("That story does not exist", 404);
+    if (!story.root_chapter_id) throw new PostError("That story has no chapters yet. Write its first chapter, then add characters to it.", 409);
+    const root = story.root_chapter_id;
+
+    const linked = db()
+      .prepare(
+        `SELECT 1 FROM codex_ops o JOIN chapters c ON c.id = o.anchor_chapter_id
+          WHERE o.story_id = ? AND o.shared_entry_id = ? AND c.trashed_at IS NULL LIMIT 1`,
+      )
+      .get(input.story_id, base.id);
+    if (linked && input.mode === "link") throw new PostError(`“${base.name}” is already in that story`, 409);
+
+    const key = base.name.trim().toLowerCase();
+    const sameName = storyCodexEntries(input.story_id).filter((e) => !e.retired && e.name.trim().toLowerCase() === key);
+    const own = sameName.filter((e) => !db().prepare(`SELECT 1 FROM codex_ops WHERE story_id = ? AND entry_id = ? AND shared_entry_id IS NOT NULL`).get(input.story_id, e.entry_id));
+    if (own.length > 0 && !(input.replace && input.mode === "link")) {
+      return { added: false, same_name: own.map((e) => ({ entry_id: e.entry_id, first_chapter_title: e.first_chapter_title })) };
+    }
+    if (own.length > 0) {
+      for (const e of own) linkOwnToLibrary(input.story_id, e.entry_id, base);
+      return { added: true, entry_ids: own.map((e) => e.entry_id), chapter_id: own[0].first_chapter_id };
+    }
+    if (sameName.length > 0) throw new PostError(`That story already has an entry called “${base.name}”`, 409);
+
+    if (input.mode === "link") {
+      const { entry_id } = linkSharedEntry({ anchor_chapter_id: root, shared_entry_id: base.id });
+      return { added: true, entry_ids: [entry_id], chapter_id: root };
+    }
+    const { entry_id } = createCodexOp({
+      anchor_chapter_id: root,
+      op: "create",
+      name: base.name,
+      type: base.type,
+      aliases: base.aliases,
+      content: "",
+      always_include: base.always_include,
+    });
+    for (const f of base.facts) {
+      createFactOp({ anchor_chapter_id: root, entry_id, op: "set", aspect: f.aspect, form: f.form, text: f.text, quote: "" });
+    }
+    copySharedIconToStory(base.id, input.story_id, entry_id);
+    return { added: true, entry_ids: [entry_id], chapter_id: root };
+  })();
+}
+
+/**
+ * Links a story's own entry to a library entry of the same name, keeping what the story says: its fields that differ
+ * become the story's overrides (as `shareEntry` does), and each of its facts on an aspect the library entry has
+ * becomes the story's version of that fact (so "Reset" on it takes the library's). Its other facts stay its own, and
+ * the library's facts it lacks appear.
+ */
+function linkOwnToLibrary(storyId: string, entryId: string, base: NonNullable<ReturnType<typeof getSharedEntry>>) {
+  const rows = db().prepare(`SELECT id, op, name, type, aliases, content, always_include FROM codex_ops WHERE story_id = ? AND entry_id = ?`).all(storyId, entryId) as Row[];
+  const update = db().prepare(`UPDATE codex_ops SET shared_entry_id = ?, overrides = ? WHERE id = ?`);
+  for (const r of rows) {
+    const o = toOp(r);
+    const patch = o.op === "retire" ? null : overridesFor(base, { type: o.type, content: o.content, always_include: o.always_include, aliases: o.aliases });
+    update.run(base.id, patch ? JSON.stringify(patch) : null, r.id);
+  }
+  const facts = db().prepare(`SELECT DISTINCT fact_id, aspect, form FROM codex_facts WHERE story_id = ? AND entry_id = ?`).all(storyId, entryId) as { fact_id: string; aspect: string; form: string }[];
+  const rekey = db().prepare(`UPDATE codex_facts SET fact_id = ? WHERE story_id = ? AND entry_id = ? AND fact_id = ?`);
+  const done = new Set<string>();
+  for (const f of facts) {
+    if (done.has(f.fact_id) || !f.aspect.trim()) continue;
+    const match = base.facts.find((b) => sameAspect(b.aspect, f.aspect) && (isFormAspect(b.aspect) || sameAspect(b.form, f.form)));
+    if (!match) continue;
+    done.add(f.fact_id);
+    rekey.run(match.id, storyId, entryId, f.fact_id);
+  }
+  copySharedIconToStory(base.id, storyId, entryId);
 }
 
 export const OverrideSharedSchema = z
@@ -661,6 +758,7 @@ export function shareEntry(input: z.infer<typeof ShareEntrySchema>): { shared_en
       const patch = o.op === "retire" ? null : overridesFor(base, { type: o.type, content: o.content, always_include: o.always_include, aliases: o.aliases });
       update.run(base.id, patch ? JSON.stringify(patch) : null, r.id);
     }
+    copyStoryIconToShared(anchor.story_id, input.entry_id, base.id);
     return { shared_entry_id: base.id };
   })();
 }

@@ -921,7 +921,7 @@ function SharedEntryPicker({
       {holding && <HeldNote />}
       <p className="meta">
         A shared entry belongs to no one story: it is linked into this one {holding ? "from the new chapter" : "from this chapter"} on, on this branch, and
-        changes to it in the <Link href="/shared">Shared codex</Link> reach every story it is in.
+        changes to it in the <Link href="/shared">character library</Link> reach every story it is in.
       </p>
       {error && <p className="error">{error}</p>}
       {shared === null ? (

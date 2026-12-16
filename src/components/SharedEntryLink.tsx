@@ -93,7 +93,7 @@ export default function SharedEntryLink({
       ) : offered.length === 0 ? (
         <p className="meta">
           {shared.length === 0 ? "The shared codex is empty." : "Every shared entry is already in this codex."} Make entries in the{" "}
-          <Link href="/shared">Shared codex</Link>.
+          <Link href="/shared">character library</Link>.
         </p>
       ) : (
         <>

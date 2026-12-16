@@ -32,12 +32,12 @@ try {
   // ---- the ☰ menu leads to the library ----
   await page.goto(`${BASE}/`);
   await page.locator(".site-menu summary").click();
-  await page.locator(".site-menu a", { hasText: "Shared codex" }).click();
-  await page.getByRole("heading", { name: "Shared codex", level: 1 }).waitFor();
-  ok(page.url() === `${BASE}/shared`, "the menu opens the Shared codex");
+  await page.locator(".site-menu a", { hasText: "Character library" }).click();
+  await page.getByRole("heading", { name: "Character library", level: 1 }).waitFor();
+  ok(page.url() === `${BASE}/shared`, "the menu opens the character library");
 
   // ---- make an entry, give it details and a fact ----
-  await page.getByRole("button", { name: "+ New shared entry" }).click();
+  await page.getByRole("button", { name: "+ New entry" }).click();
   await page.getByLabel("Name").fill("Mara Vale");
   await page.getByRole("button", { name: "Add entry" }).click();
   await page.getByRole("heading", { name: "Mara Vale", level: 1 }).waitFor();
@@ -125,10 +125,11 @@ try {
   const spare = (await post("/api/shared", { name: "Spare Thing", type: "item" })).id;
   made.push(spare);
   await page.goto(`${BASE}/shared`);
-  await page.locator(".entry-card", { hasText: "Spare Thing" }).click();
+  await page.locator(".library-others > summary").click();
+  await page.locator(".library-card-link", { hasText: "Spare Thing" }).click();
   await page.getByRole("button", { name: /^Delete/ }).click();
-  await page.getByRole("heading", { name: "Shared codex", level: 1 }).waitFor();
-  ok((await page.locator(".entry-card", { hasText: "Spare Thing" }).count()) === 0, "an unused entry is deleted from the list");
+  await page.getByRole("heading", { name: "Character library", level: 1 }).waitFor();
+  ok((await page.locator(".library-card", { hasText: "Spare Thing" }).count()) === 0, "an unused entry is deleted from the list");
 
   // ---- phone width ----
   await page.setViewportSize({ width: 390, height: 800 });

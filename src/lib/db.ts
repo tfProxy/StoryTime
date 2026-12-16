@@ -1013,6 +1013,16 @@ export const MIGRATIONS: string[] = [
   DROP TABLE IF EXISTS story_tags;
   DROP TABLE IF EXISTS tags;
   `,
+  // 56: a character library entry (shared_entries) has a portrait of its own, shown on the library's cards and copied
+  // to a story's icon for the entry when the story adds it (see ./sharedIcons).
+  `
+  CREATE TABLE shared_icons (
+    shared_entry_id TEXT PRIMARY KEY REFERENCES shared_entries(id) ON DELETE CASCADE,
+    image           BLOB NOT NULL,
+    type            TEXT NOT NULL,
+    updated_at      INTEGER NOT NULL
+  );
+  `,
 ];
 
 function open(): Database.Database {

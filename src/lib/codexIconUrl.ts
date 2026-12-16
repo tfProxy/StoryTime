@@ -6,3 +6,6 @@ export type IconChoice = { key: string; label: string; url: string };
 /** The URL the browser loads an entry's icon from; the version (from `codexIcons`) makes a new one load afresh. */
 export const codexIconUrl = (storyId: string, entryId: string, version: number) =>
   `/api/stories/${storyId}/codex-icons/${encodeURIComponent(entryId)}?v=${version}`;
+
+/** The URL the browser loads a character library entry's portrait from (see ./sharedIcons). */
+export const sharedIconUrl = (sharedId: string, version: number) => `/api/shared/${encodeURIComponent(sharedId)}/icon?v=${version}`;

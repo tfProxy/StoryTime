@@ -73,6 +73,18 @@ and, for pictures, your own ComfyUI machine.
 - **Icons**: each entry has one round icon, shown in the codex lists and on its page, the same in every
   chapter. Pick it from the story's saved pictures or the pictures made for the story lately, or upload
   one. It is never sent to ComfyUI or the AI. An entry from the shared codex has its own icon in each story.
+- **Character library** (the **Characters** tab on the home page, also **☰ › Character library**): the
+  shared codex, for characters (and places and things) you use in more than one story. Each card shows
+  the portrait, a line from its facts and how many stories use it. **Add to a story…** puts it into a
+  story from the first chapter, on every branch: **Link** follows later changes made in the library (the
+  story can still change a fact for itself), **Copy** gives the story its own version. If the story
+  already has its own character of that name, **Use the library one instead** links that one, keeping
+  the story's facts where they differ. A library entry's page has its portrait (a story that adds it
+  starts with it as its icon), details, facts and **Add to a story**.
+- **Import a SillyTavern card…** on the library: pick a card's PNG or its .json (V1, V2 or V3). The AI
+  splits the description and personality into facts, shown ticked to change or untick; the card's
+  picture becomes the portrait, its lorebook entries can come in as entries of their own, and the
+  original text is kept on the entry's page. The scenario and first message aren't imported.
 - **Keywords**: each entry lists the words in the story that bring it into the AI's prompt
   ("Ro, the traveller"); **Edit details** on the entry's page changes them, with the name and type.
 - **Codex facts**: an entry holds small facts, one per aspect ("Ears: tall fox ears"), each dated to

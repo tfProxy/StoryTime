@@ -6,16 +6,71 @@ import { useState } from "react";
 import { describeSharedFacts, ENTRY_TYPES, TYPE_LABELS, type EntryType } from "@/lib/codex";
 import { useSettings } from "@/lib/settings";
 import type { SharedEntry } from "@/lib/sharedCodex";
+import AddToStory, { type StoryChoice } from "@/components/AddToStory";
+import { LibraryPortrait } from "@/components/SharedCodexList";
+import { squareIcon } from "@/lib/squareIcon";
 
 const keywordsOf = (text: string) => text.split(",").map((a) => a.trim()).filter(Boolean);
 
 type Usage = { story_id: string; title: string; links: number }[];
 
+/** The library entry's portrait, with Upload and Remove. A story that adds the entry gets a copy as its icon. */
+function PortraitPicker({ entry, icon }: { entry: SharedEntry; icon: number | null }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(work: () => Promise<Response>) {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await work();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return setError(data.error ?? `Request failed (${res.status})`);
+      router.refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="library-portrait">
+      <LibraryPortrait entry={{ id: entry.id, name: entry.name, icon }} size="large" />
+      <div className="library-portrait-actions">
+        <label className="button secondary">
+          {icon === null ? "Upload a portrait…" : "Change the portrait…"}
+          <input
+            type="file"
+            accept="image/*"
+            aria-label="Portrait file"
+            hidden
+            disabled={busy}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void run(async () => fetch(`/api/shared/${entry.id}/icon`, { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: await squareIcon(file) }));
+            }}
+          />
+        </label>
+        {icon !== null && (
+          <button type="button" className="secondary" disabled={busy} onClick={() => void run(() => fetch(`/api/shared/${entry.id}/icon`, { method: "DELETE" }))}>
+            Remove
+          </button>
+        )}
+        <small className="meta">A story that adds {entry.name} starts with this as its icon.</small>
+        {error && <p className="error">{error}</p>}
+      </div>
+    </div>
+  );
+}
+
 /**
  * A shared entry's base: its details and facts. Everything saved here changes the entry in every story that
  * links to it (a story can still change a field or a fact for itself, from its own copy of the entry).
  */
-export default function SharedEntryEditor({ entry, usedIn }: { entry: SharedEntry; usedIn: Usage }) {
+export default function SharedEntryEditor({ entry, usedIn, icon, stories }: { entry: SharedEntry; usedIn: Usage; icon: number | null; stories: StoryChoice[] }) {
   const router = useRouter();
   const [name, setName] = useState(entry.name);
   const [type, setType] = useState<EntryType>(entry.type);
@@ -61,13 +116,14 @@ export default function SharedEntryEditor({ entry, usedIn }: { entry: SharedEntr
   }
 
   async function remove() {
-    if (!confirm(`Delete “${entry.name}” from the shared codex?`)) return;
+    if (!confirm(`Delete “${entry.name}” from the character library?`)) return;
     if (await send("DELETE", `/api/shared/${entry.id}`)) router.push("/shared");
   }
 
   return (
     <div style={{ display: "grid", gap: "1.25rem" }}>
       {error && <p className="error">{error}</p>}
+      <PortraitPicker entry={entry} icon={icon} />
       <p className="notice">
         This is the base entry. Changes you save here appear in <strong>every story</strong> that uses it
         {usedIn.length > 0 ? ` (${usedIn.length})` : ""}. A story can still change a fact for itself; that change stays in that story.
@@ -131,7 +187,7 @@ export default function SharedEntryEditor({ entry, usedIn }: { entry: SharedEntr
       <section className="entry-section">
         <h2>Used in</h2>
         {usedIn.length === 0 ? (
-          <p className="meta">No story uses this entry yet. Add it from a story&apos;s codex page with “+ Shared entry”.</p>
+          <p className="meta">No story uses this entry yet.</p>
         ) : (
           <ul>
             {usedIn.map((s) => (
@@ -141,12 +197,26 @@ export default function SharedEntryEditor({ entry, usedIn }: { entry: SharedEntr
             ))}
           </ul>
         )}
+        <h3>Add to a story</h3>
+        <AddToStory sharedId={entry.id} name={entry.name} stories={stories} />
       </section>
+
+      {entry.content.trim() && (
+        <section className="entry-section">
+          <details>
+            <summary>
+              <h2 style={{ display: "inline" }}>Original card text</h2>
+            </summary>
+            <p className="meta">The text this entry was imported from. Only the facts above are sent to the AI.</p>
+            <pre className="card-import-text">{entry.content}</pre>
+          </details>
+        </section>
+      )}
 
       <section className="entry-section">
         <h2>Delete</h2>
         <p className="meta">
-          {usedIn.length > 0 ? "An entry that stories use can't be deleted. Remove it from those stories first." : "Removes the entry and its facts from the shared codex."}
+          {usedIn.length > 0 ? "An entry that stories use can't be deleted. Remove it from those stories first." : "Removes the entry and its facts from the character library."}
         </p>
         <div>
           <button type="button" className="secondary" disabled={busy || usedIn.length > 0} onClick={remove}>

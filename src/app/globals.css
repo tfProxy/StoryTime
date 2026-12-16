@@ -7978,3 +7978,197 @@ button.link-button.ef-marker {
     margin: 0.1rem 0 0;
   }
 }
+
+/* The character library (/shared): Stories | Characters tabs, then character cards with a round portrait. */
+.library-tabs {
+  margin-bottom: 1rem;
+}
+
+.library-grid {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 0.9rem;
+}
+
+.library-card {
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+  min-width: 0;
+  padding: 0.8rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.library-card:hover {
+  border-color: var(--accent);
+}
+
+.library-card-link {
+  display: flex;
+  gap: 0.8rem;
+  align-items: flex-start;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.library-card-text {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.library-card-name {
+  font-size: 1.1rem;
+}
+
+.library-card-blurb {
+  color: var(--muted);
+  font-size: 0.9rem;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.library-card-used {
+  font-size: 0.8rem;
+}
+
+.library-card-add {
+  justify-self: start;
+}
+
+.library-others > summary {
+  cursor: pointer;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.library-others h3 {
+  margin: 1rem 0 0;
+}
+
+.add-to-story {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.add-to-story-mode {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.add-to-story-mode legend {
+  padding: 0;
+  margin-bottom: 0.2rem;
+}
+
+.add-to-story-mode label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+
+.add-to-story-mode input {
+  width: auto;
+  margin-top: 0.25rem;
+}
+
+.library-portrait {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+}
+
+.library-portrait-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.library-portrait-actions label.button {
+  cursor: pointer;
+}
+
+/* "Import a SillyTavern card…": the card's portrait and name, then the facts the AI read, each ticked. */
+.card-import {
+  display: grid;
+  gap: 1rem;
+}
+
+.card-import h2,
+.card-import h3 {
+  margin: 0;
+}
+
+.card-import-head {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.card-import-fields {
+  display: grid;
+  gap: 0.6rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.card-import-facts {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.card-import-facts li {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.card-import-facts textarea {
+  min-height: 0;
+  height: auto;
+  font: inherit;
+  resize: vertical;
+}
+
+.card-import-fact {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.card-import-fact input {
+  width: auto;
+}
+
+.card-import-aspect {
+  font-weight: 600;
+}
+
+.card-import-lore {
+  white-space: pre-wrap;
+  max-height: 6rem;
+  overflow: auto;
+}
+
+.card-import-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--muted);
+  max-height: 20rem;
+  overflow: auto;
+}

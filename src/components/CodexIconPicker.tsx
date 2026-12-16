@@ -5,32 +5,10 @@ import { codexIconUrl, type IconChoice } from "@/lib/codexIconUrl";
 import { fetchImage, imageUrl, type ComfyImage } from "@/lib/comfy/client";
 import type { PictureJob } from "@/lib/pictureJobs";
 import { useSettings } from "@/lib/settings";
+import { squareIcon } from "@/lib/squareIcon";
 
-/** An icon is kept square, at most this many pixels a side (it is shown round and small). */
-const ICON_SIDE = 512;
 /** How many of the story's latest picture jobs are offered. */
 const RECENT_JOBS = 20;
-
-/** The middle square of the picture, scaled to at most ICON_SIDE, as a JPEG. Browser code. */
-async function squareIcon(blob: Blob): Promise<Blob> {
-  const bitmap = await createImageBitmap(blob).catch(() => {
-    throw new Error("That file isn't an image this browser can read.");
-  });
-  const side = Math.min(bitmap.width, bitmap.height);
-  const out = Math.max(1, Math.min(ICON_SIDE, side));
-  const canvas = document.createElement("canvas");
-  canvas.width = out;
-  canvas.height = out;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Couldn't prepare the picture.");
-  ctx.fillStyle = "#fff"; // a see-through picture gets a white page behind it
-  ctx.fillRect(0, 0, out, out);
-  ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, out, out);
-  bitmap.close();
-  const made = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
-  if (!made) throw new Error("Couldn't prepare the picture.");
-  return made;
-}
 
 /**
  * A codex entry's icon: the one it has now (with Remove), and a new one picked from the story's saved pictures, the

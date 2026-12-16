@@ -144,6 +144,37 @@ export function sharedEntryUsage(id: string): { story_id: string; title: string;
     .all(id) as { story_id: string; title: string; links: number }[];
 }
 
+/** How many stories link to each shared entry (live links only), by shared entry id; unused entries are left out. */
+export function sharedUsageCounts(): Record<string, number> {
+  const rows = db()
+    .prepare(
+      `SELECT o.shared_entry_id AS id, COUNT(DISTINCT o.story_id) AS n
+         FROM codex_ops o JOIN chapters c ON c.id = o.anchor_chapter_id
+        WHERE o.shared_entry_id IS NOT NULL AND o.op = 'create' AND c.trashed_at IS NULL
+        GROUP BY o.shared_entry_id`,
+    )
+    .all() as { id: string; n: number }[];
+  return Object.fromEntries(rows.map((r) => [r.id, r.n]));
+}
+
+/** The aspects a library card's one-line description is made from first, in this order. */
+const BLURB_ASPECTS = ["species", "sex", "age", "occupation", "personality"];
+
+/** A library card's one line: a few of the entry's facts, the telling ones first. */
+export function libraryBlurb(entry: SharedBase, max = 140): string {
+  const facts = entry.facts.filter((f) => f.text.trim() && !isFormAspect(f.aspect));
+  const rank = (aspect: string) => {
+    const i = BLURB_ASPECTS.indexOf(aspect.trim().toLowerCase());
+    return i === -1 ? BLURB_ASPECTS.length : i;
+  };
+  const line = [...facts]
+    .sort((a, b) => rank(a.aspect) - rank(b.aspect))
+    .slice(0, 3)
+    .map((f) => f.text.trim().replace(/\.$/, ""))
+    .join(" · ");
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+}
+
 /** Deletes a shared entry nobody links to. A linked one must be removed from its stories first. */
 export function deleteSharedEntry(id: string): { deleted: true } {
   if (!getSharedEntry(id)) throw new PostError("That shared entry doesn't exist", 404);
@@ -199,4 +230,33 @@ export function removeSharedFact(entryId: string, factId: string): { deleted: tr
   db().prepare(`DELETE FROM codex_facts WHERE fact_id = ?`).run(factId);
   db().prepare(`UPDATE shared_entries SET updated_at = ? WHERE id = ?`).run(Date.now(), entryId);
   return { deleted: true };
+}
+
+export const ImportSharedSchema = z.object({
+  entries: z
+    .array(
+      NewSharedEntrySchema.extend({
+        facts: z.array(SharedFactSchema).max(SHARED_LIMITS.facts).default([]),
+      }),
+    )
+    .min(1)
+    .max(50),
+});
+
+/**
+ * Adds several library entries with their facts at once, all or none: a SillyTavern card's character and the lorebook
+ * entries picked from it. `content` keeps the card's original text (nothing reads it into the AI's prompt).
+ */
+export function importSharedEntries(input: z.infer<typeof ImportSharedSchema>): { ids: string[] } {
+  return db().transaction(() => {
+    const ids: string[] = [];
+    for (const { facts, ...fields } of input.entries) {
+      const { id } = createSharedEntry(fields);
+      const now = Date.now();
+      const insert = db().prepare(`INSERT INTO shared_facts (id, shared_entry_id, aspect, form, text, created_at) VALUES (?, ?, ?, ?, ?, ?)`);
+      facts.forEach((f, i) => insert.run(newId(), id, isFormAspect(f.aspect) ? "form" : f.aspect, f.form, f.text, now + i));
+      ids.push(id);
+    }
+    return { ids };
+  })();
 }

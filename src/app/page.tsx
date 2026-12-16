@@ -3,6 +3,7 @@ import { listStories } from "@/lib/stories";
 import StoryCover from "@/components/StoryCover";
 import StorySummary from "@/components/StorySummary";
 import StoryMenu from "@/components/StoryMenu";
+import LibraryTabs from "@/components/LibraryTabs";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +11,7 @@ export default function Home() {
   const stories = listStories();
   return (
     <div className="library">
+      <LibraryTabs current="stories" />
       <h1>Stories</h1>
       <p className="meta">Pick a story to read, or start your own.</p>
       {stories.length === 0 && <p>Nothing here yet. Start the first story with the New story button.</p>}
